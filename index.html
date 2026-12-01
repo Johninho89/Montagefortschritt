@@ -2358,8 +2358,11 @@ function startData(){
 // APP_VERSION bei jedem Release zusammen mit sw.js hochzählen und oben einen
 // CHANGELOG-Eintrag ergänzen. Es werden nur Punkte gezeigt, die neuer sind als
 // die zuletzt vom Nutzer gesehene Version.
-const APP_VERSION = 190;
+const APP_VERSION = 191;
 const CHANGELOG = [
+  { v:191, titel:'Fotos zwischen Geräten · Korrekturen', punkte:[
+    'Fotos, die ein Kollege an einer Position hinzufügt, löscht oder als Typenschild übernimmt, erscheinen jetzt auch auf den anderen Geräten richtig. Vorher konnte ein Gerät mit altem Stand ein neues Foto beim nächsten Abhaken wieder entfernen oder ein umgehängtes doppelt anlegen.',
+    '🏷 „Als Typenschild" fragt jetzt kurz nach – ein versehentlicher Tipp hängt kein Foto mehr um. Beim Hochladen mehrerer Fotos sagt die Meldung, wie viele wirklich gespeichert wurden.' ]},
   { v:190, titel:'Mehrere Fotos auf einmal · Foto als Typenschild', punkte:[
     '„📷 Foto" → „Aus Galerie wählen": jetzt mehrere Bilder auf einmal auswählbar; sie werden nacheinander abgelegt („Foto 2 von 5").',
     'Fehlt an einer Position noch das Typenschild, hat jedes Foto unten links einen 🏷-Knopf: ein Tipp übernimmt das Foto als Typenschild (es wird umgehängt, nicht doppelt gespeichert). Am PC lässt sich das Foto auch auf die gestrichelte Typenschild-Kachel ziehen.' ]},
@@ -4012,10 +4015,14 @@ function updTG(pos){
 // Das Foto wird UMGEHÄNGT (aus „Fotos" heraus, in „Typenschild" hinein) – dieselbe
 // Datei, kein zweites Hochladen, kein doppeltes Bild. Per 🏷 am Foto oder am PC per
 // Ziehen auf die leere Typenschild-Kachel derselben Position.
-function fotoAlsTypenschild(pos, i){
+function fotoAlsTypenschild(pos, i, fragen){
   const s=gs(pos), fname=(s.fotos||[])[i];
   if(fname===undefined) return;
   if(!tsFehlt(pos)){ alert('An dieser Position sind schon alle Typenschilder vorhanden.'); return; }
+  // Rückfrage beim Knopf (v191): ein versehentlicher Tipp beim Scrollen hängte das Foto
+  // sonst endgültig um (zurück geht nur über Löschen) und konnte „Inbetriebnahme" setzen.
+  // Beim Ziehen am PC ist die Absicht eindeutig – dort ohne Rückfrage.
+  if(fragen && !confirm('Dieses Foto als Typenschild übernehmen?\n\n'+posLabel(pos)+'\n\nEs wird aus „Fotos" herausgenommen und als Typenschild geführt.')) return;
   s.fotos.splice(i,1);
   const m=String(fname).match(/_(\d{12,14})\.[a-z]+$/i);
   s.typenschild.push({fname, ts:m?parseInt(m[1],10):Date.now(), by:USER||'', ausFoto:true});
@@ -4565,10 +4572,12 @@ async function doFotoUpload(file){
     saveFotos(FPOS);
     updFG(FPOS);rc(FPOS);upStats();
     hideLoader();
+    return true;
   } catch(e) {
     hideLoader();
     console.warn('Foto speichern fehlgeschlagen:', e.message);
-    alert('Foto konnte nicht gespeichert werden.');
+    alert('Foto konnte nicht gespeichert werden'+(FOTO_ZAEHLER||'')+'.');
+    return false;
   }
 }
 // Mehrere Fotos nacheinander ablegen (Galerie-Mehrfachauswahl, v190) – jede Datei
@@ -4576,14 +4585,14 @@ async function doFotoUpload(file){
 async function fotosNacheinander(files){
   const bilder=(files||[]).filter(f=>f && (!f.type || f.type.startsWith('image/') || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name||'')));
   if(!bilder.length) return;
-  const pos=FPOS;
+  const pos=FPOS; let ok=0;
   for(let k=0;k<bilder.length;k++){
     FPOS=pos;   // doFotoUpload liest FPOS – festhalten, falls zwischendurch etwas anderes geöffnet wird
     if(bilder.length>1) FOTO_ZAEHLER=' ('+(k+1)+' von '+bilder.length+')';
-    await doFotoUpload(bilder[k]);
+    if(await doFotoUpload(bilder[k])) ok++;
   }
   FOTO_ZAEHLER='';
-  if(bilder.length>1) showToast(bilder.length+' Fotos gespeichert');
+  if(bilder.length>1) showToast(ok===bilder.length ? (ok+' Fotos gespeichert') : (ok+' von '+bilder.length+' Fotos gespeichert'), ok===bilder.length?undefined:{bg:'#8b6d22'});
 }
 let FOTO_ZAEHLER='';
 // Fallback: das statische Eingabefeld nutzt dieselbe Logik.
@@ -4663,7 +4672,7 @@ function updFG(pos){
   if(g){
     g.innerHTML=s.fotos.map((src,i)=>{
       const ts = fotoTimestamp(src);
-      return `<div class="fth-wrap"><div class="fth" draggable="${tsLeer?'true':'false'}" data-fpos="${pos}" data-fi="${i}" onclick="olb('${pos}',${i})"><img class="fth-img" draggable="false" data-src="${src}" data-pos="${pos}" data-idx="${i}" id="IMG_${id}_${i}" alt="Foto"><button class="fdel" onclick="event.stopPropagation();df('${pos}',${i})">&#10005;</button>${tsLeer?`<button class="fts" title="Als Typenschild übernehmen" onclick="event.stopPropagation();fotoAlsTypenschild('${pos}',${i})">&#127991;</button>`:''}</div>${ts?`<div class="fth-date">${ts}</div>`:''}</div>`;
+      return `<div class="fth-wrap"><div class="fth" draggable="${tsLeer?'true':'false'}" data-fpos="${pos}" data-fi="${i}" onclick="olb('${pos}',${i})"><img class="fth-img" draggable="false" data-src="${src}" data-pos="${pos}" data-idx="${i}" id="IMG_${id}_${i}" alt="Foto"><button class="fdel" onclick="event.stopPropagation();df('${pos}',${i})">&#10005;</button>${tsLeer?`<button class="fts" title="Als Typenschild übernehmen" onclick="event.stopPropagation();fotoAlsTypenschild('${pos}',${i},true)">&#127991;</button>`:''}</div>${ts?`<div class="fth-date">${ts}</div>`:''}</div>`;
     }).join('');
     // Lazy-Loading: nur Bilder im Sichtfeld werden geladen
     s.fotos.forEach((src,i)=>{
@@ -8167,6 +8176,7 @@ setInterval(async () => {
       if (row.updated_at && (!newest || row.updated_at > newest)) newest = row.updated_at;
       if (row.__etage || isEKey(row.pos)){ if(!DIRTY.has(row.pos) && !ST[row.pos]){ ST[row.pos]={__etage:true, efotos:Array.isArray(row.efotos)?row.efotos:[], bfotos:Array.isArray(row.bfotos)?row.bfotos:[], restarbeiten:Array.isArray(row.restarbeiten)?row.restarbeiten:[]}; if(document.getElementById('RA'+sp(row.pos))) updRA(row.pos); } return; }
       if (DIRTY.has(row.pos)) return;     // lokale, noch nicht synchronisierte Änderung nicht überschreiben
+      if (SAVE_TIMERS[row.pos]) return;   // Änderung in den letzten 400 ms, noch nicht in der Warteschlange (v191)
       if (row.__raw!==undefined) BASE[PID+'|'+row.pos]=row.__raw;
       const cur = ST[row.pos];
       let newRest = cur ? cur.restarbeiten : [];
@@ -8179,12 +8189,18 @@ setInterval(async () => {
       // „entfällt"-Kennzeichen mitführen – ohne das wirft das Polling es alle 30 s weg
       let newNa = cur ? (cur.na||{}) : {};
       try { if(row.na){ const n=JSON.parse(row.na); if(n&&typeof n==='object') newNa=n; } } catch(e) {}
-      // Typenschild-Fotos VEREINIGEN (über den Dateinamen), nicht ersetzen: ein Gerät,
-      // das das Foto vom Handy noch nicht kennt, schriebe es sonst beim nächsten
-      // eigenen Speichern wieder heraus.
+      // Fotos und Typenschild-Fotos: Serverstand ÜBERNEHMEN (v191). Die Position hat
+      // hier keine offene eigene Änderung (DIRTY/SAVE_TIMERS oben), und BASE ist eben auf
+      // den Serverstand gesetzt worden. Bis v190 blieben die eigenen `fotos` stehen:
+      // ein anderswo hinzugefügtes Foto fehlte, ein umgehängtes stand doppelt da – und
+      // beim nächsten eigenen Speichern schrieb dieses Gerät seine alte Liste zurück
+      // (neue Fotos weg, umgehängte doppelt). Das Typenschild wurde vereinigt, wodurch
+      // ein anderswo gelöschtes wieder auftauchte.
+      let newFotos = cur ? (cur.fotos||[]) : [];
+      try { if(row.fotos!==undefined){ const r=typeof row.fotos==='string'?JSON.parse(row.fotos):row.fotos; if(Array.isArray(r)) newFotos=r; } } catch(e) {}
+      const fotosChanged = JSON.stringify(cur?(cur.fotos||[]):[])!==JSON.stringify(newFotos);
       let newTsch = cur ? (cur.typenschild||[]) : [];
-      try { if(row.typenschild){ const r=JSON.parse(row.typenschild); if(Array.isArray(r)){
-        const da=new Set(newTsch.map(x=>x&&x.fname)); newTsch=newTsch.concat(r.filter(x=>x&&!da.has(x.fname))); } } } catch(e) {}
+      try { if(row.typenschild!==undefined){ const r=typeof row.typenschild==='string'?JSON.parse(row.typenschild):row.typenschild; if(Array.isArray(r)) newTsch=r; } } catch(e) {}
       const tschChanged = JSON.stringify(cur?(cur.typenschild||[]):[])!==JSON.stringify(newTsch);
       const tsChanged = JSON.stringify(cur?(cur.ts||{}):{})!==JSON.stringify(newTs);
       const naChanged = JSON.stringify(cur?(cur.na||{}):{})!==JSON.stringify(newNa);
@@ -8195,7 +8211,7 @@ setInterval(async () => {
       const ovrChanged = (row.ovr||'{}')!==JSON.stringify(cur?(cur.ovr||{}):{});
       const abnfChanged = (row.abnfotos||'[]')!==JSON.stringify(cur?(cur.abnfotos||[]):[]);
       if (!cur || cur.g!==row.g || cur.m!==row.m || cur.nu!==row.nu || cur.a!==row.a ||
-          cur.sa!==row.sa || cur.dp!==row.dp || cur.ea!==row.ea || cur.pa!==row.pa || cur.ib!==row.ib || cur.ew!==row.ew || cur.note!==row.note || restChanged || tsChanged || naChanged || tschChanged || anschlChanged || pdfsChanged || ovrChanged || abnfChanged) {
+          cur.sa!==row.sa || cur.dp!==row.dp || cur.ea!==row.ea || cur.pa!==row.pa || cur.ib!==row.ib || cur.ew!==row.ew || cur.note!==row.note || restChanged || tsChanged || naChanged || tschChanged || fotosChanged || anschlChanged || pdfsChanged || ovrChanged || abnfChanged) {
         let pdfs = cur ? cur.pdfs : [];
         try { if(row.pdfs) pdfs = JSON.parse(row.pdfs); } catch(e) {}
         // Verlauf: den längeren der beiden Stände behalten. Ohne das würde das
@@ -8205,13 +8221,14 @@ setInterval(async () => {
           if(Array.isArray(h) && h.length>=newHist.length) newHist=h; } }catch(e){}
         ST[row.pos] = { g:row.g||false, m:row.m||false, nu:row.nu||false, a:row.a||false,
           sa:row.sa||false, dp:row.dp||false, ea:row.ea||false, pa:row.pa||false, ib:row.ib||false, ew:row.ew||false,
-          note:row.note||'', fotos:cur?cur.fotos:[], pdfs:pdfs, restarbeiten:newRest, ts:newTs, by:newBy,
+          note:row.note||'', fotos:newFotos, pdfs:pdfs, restarbeiten:newRest, ts:newTs, by:newBy,
           na:newNa, hist:newHist, typenschild:newTsch, anschl:row.anschl||'' };
         try{ const a=row.abnfotos?JSON.parse(row.abnfotos):[]; ST[row.pos].abnfotos=Array.isArray(a)?a:[]; }catch(e){ ST[row.pos].abnfotos=[]; }
         if(row.ovr){ try{ const o=JSON.parse(row.ovr); if(o&&typeof o==='object') ST[row.pos].ovr=o; }catch(e){} }
         else if(cur && cur.ovr) ST[row.pos].ovr=cur.ovr;
         if(ovrChanged) ovrAnwenden(row.pos);
         changed = true;
+        if(fotosChanged) updFG(row.pos);
         if(tschChanged) updTG(row.pos);
         if(pdfsChanged) updPG(row.pos); else if(anschlChanged) ibnRender(row.pos);
         const id = row.pos.replace(/\./g,'_');
