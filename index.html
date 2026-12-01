@@ -414,6 +414,11 @@ body.lvadm .bhdr .lvonly{display:inline-block !important;}
 .fdel{position:absolute;top:2px;right:2px;background:rgba(139,34,34,.85);color:#fff;
   border:none;border-radius:50%;width:20px;height:20px;font-size:11px;
   display:flex;align-items:center;justify-content:center;cursor:pointer;}
+/* Foto als Typenschild übernehmen (v190): Knopf unten links, nur solange eins fehlt */
+.fts{position:absolute;left:2px;bottom:2px;background:rgba(43,43,43,.82);color:#fff;border:none;border-radius:12px;
+  height:22px;min-width:22px;padding:0 5px;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+.fth.ts-leer.ts-dropziel{border-color:#b8860b;background:rgba(184,134,11,.15);color:#b8860b;}
+@media (max-width:600px), (pointer:coarse) and (max-height:500px){ .fts{height:30px;min-width:30px;border-radius:15px;font-size:15px;} .fdel{width:26px;height:26px;font-size:13px;} }
 
 /* ANMERKUNG */
 .anm{width:100%;margin-top:8px;padding:6px 10px;border:1px solid var(--line);
@@ -2353,8 +2358,11 @@ function startData(){
 // APP_VERSION bei jedem Release zusammen mit sw.js hochzählen und oben einen
 // CHANGELOG-Eintrag ergänzen. Es werden nur Punkte gezeigt, die neuer sind als
 // die zuletzt vom Nutzer gesehene Version.
-const APP_VERSION = 189;
+const APP_VERSION = 190;
 const CHANGELOG = [
+  { v:190, titel:'Mehrere Fotos auf einmal · Foto als Typenschild', punkte:[
+    '„📷 Foto" → „Aus Galerie wählen": jetzt mehrere Bilder auf einmal auswählbar; sie werden nacheinander abgelegt („Foto 2 von 5").',
+    'Fehlt an einer Position noch das Typenschild, hat jedes Foto unten links einen 🏷-Knopf: ein Tipp übernimmt das Foto als Typenschild (es wird umgehängt, nicht doppelt gespeichert). Am PC lässt sich das Foto auch auf die gestrichelte Typenschild-Kachel ziehen.' ]},
   { v:189, titel:'Abnahmeprotokoll: Korrektur', punkte:[
     'Konnte das PDF nicht abgelegt werden, sagt das Fenster das jetzt richtig. Blockt der Browser „📄 PDF öffnen", wird das PDF heruntergeladen, statt die App zu verlassen.' ]},
   { v:188, titel:'Abnahmeprotokoll: Abschließen am PC', punkte:[
@@ -3996,7 +4004,54 @@ function updTG(pos){
       '<div class="fth-date ts-fehlt">fehlt</div></div>';
   g.innerHTML=html;
   liste.forEach((t,i)=>{ const img=document.getElementById('TSIMG_'+id+'_'+i); if(img) imgObserver.observe(img); });
+  // 🏷-Knöpfe an den Fotos folgen dem Stand (fehlt / vollständig)
+  const fg=document.getElementById('FG'+id); if(fg && !!fg.querySelector('.fts')!==tsFehlt(pos)) updFG(pos);
 }
+// ── Vorhandenes Foto als Typenschild übernehmen (v190) ──────────────────────
+// Wunsch des Nutzers (01.12.2026): Oft liegt das Typenschild schon bei den Fotos.
+// Das Foto wird UMGEHÄNGT (aus „Fotos" heraus, in „Typenschild" hinein) – dieselbe
+// Datei, kein zweites Hochladen, kein doppeltes Bild. Per 🏷 am Foto oder am PC per
+// Ziehen auf die leere Typenschild-Kachel derselben Position.
+function fotoAlsTypenschild(pos, i){
+  const s=gs(pos), fname=(s.fotos||[])[i];
+  if(fname===undefined) return;
+  if(!tsFehlt(pos)){ alert('An dieser Position sind schon alle Typenschilder vorhanden.'); return; }
+  s.fotos.splice(i,1);
+  const m=String(fname).match(/_(\d{12,14})\.[a-z]+$/i);
+  s.typenschild.push({fname, ts:m?parseInt(m[1],10):Date.now(), by:USER||'', ausFoto:true});
+  histAdd(pos,'ts-neu','aus vorhandenem Foto');
+  updTG(pos); updFG(pos); rc(pos); upStats(); saveFotos(pos);
+  const nach=tsNachholen(pos);
+  showToast('Als Typenschild übernommen ('+tsIst(pos)+' von '+tsSoll(pos)+')'+(nach?' · „Inbetriebnahme" abgehakt':''));
+}
+// Ziehen am PC: Foto (gleiche Position) auf die leere Typenschild-Kachel
+const FOTO_DRAG_TYP='application/x-kpc-foto';
+document.addEventListener('dragstart',e=>{
+  const th=e.target instanceof Element ? e.target.closest('.fth[data-fpos][draggable="true"]') : null;
+  if(!th||!e.dataTransfer) return;
+  e.dataTransfer.setData(FOTO_DRAG_TYP, JSON.stringify({pos:th.dataset.fpos, i:parseInt(th.dataset.fi,10)}));
+  e.dataTransfer.effectAllowed='move';
+});
+function fotoDragZiel(e){ const el=e.target instanceof Element ? e.target.closest('.fth.ts-leer') : null; return el; }
+document.addEventListener('dragover',e=>{
+  if(!e.dataTransfer || ![...(e.dataTransfer.types||[])].includes(FOTO_DRAG_TYP)) return;
+  const z=fotoDragZiel(e);
+  document.querySelectorAll('.ts-dropziel').forEach(x=>{ if(x!==z) x.classList.remove('ts-dropziel'); });
+  if(!z) return;
+  e.preventDefault(); e.dataTransfer.dropEffect='move'; z.classList.add('ts-dropziel');
+});
+document.addEventListener('drop',e=>{
+  if(!e.dataTransfer || ![...(e.dataTransfer.types||[])].includes(FOTO_DRAG_TYP)) return;
+  document.querySelectorAll('.ts-dropziel').forEach(x=>x.classList.remove('ts-dropziel'));
+  const z=fotoDragZiel(e); if(!z) return;
+  e.preventDefault();
+  let d=null; try{ d=JSON.parse(e.dataTransfer.getData(FOTO_DRAG_TYP)); }catch(_){}
+  if(!d) return;
+  const zielPos=(z.closest('.card')||{}).id ? z.closest('.card').id.slice(1).replace(/_/g,'.') : '';
+  if(zielPos && zielPos!==d.pos){ alert('Das Foto gehört zu einer anderen Position.\n\nBitte auf die Typenschild-Kachel DERSELBEN Position ziehen.'); return; }
+  fotoAlsTypenschild(d.pos, d.i);
+});
+document.addEventListener('dragend',()=>document.querySelectorAll('.ts-dropziel').forEach(x=>x.classList.remove('ts-dropziel')));
 function updAllTG(){ DATA.forEach(sec=>sec.subsections.forEach(sub=>sub.items.forEach(it=>{ updTG(it.pos); ibnRender(it.pos); }))); }
 function tsOlb(pos,i){ lbOpen(gs(pos).typenschild||[], i, x=>x.fname); }
 function tsDel(pos,i){
@@ -4442,9 +4497,10 @@ function selectFotoSrc(src){
   const inp=document.createElement('input');
   inp.type='file'; inp.accept='image/*';
   if(src==='cam') inp.setAttribute('capture','environment');   // Kamera direkt (Rückkamera)
+  else inp.multiple=true;                                       // Galerie: mehrere Bilder auf einmal (v190)
   inp.style.display='none';
   document.body.appendChild(inp);
-  inp.addEventListener('change', async function(e){ const f=e.target.files[0]; await doFotoUpload(f); e.target.remove(); });
+  inp.addEventListener('change', async function(e){ const fs=[...(e.target.files||[])]; e.target.remove(); await fotosNacheinander(fs); });
   inp.click();
 }
 
@@ -4494,7 +4550,7 @@ async function tryCompressImage(file){
 // Gemeinsame Speicher-Logik für Haupt-Fotos (egal ob Kamera oder Galerie).
 async function doFotoUpload(file){
   if(!file||!FPOS)return;
-  showLoader('Foto wird gespeichert...');
+  showLoader('Foto wird gespeichert'+(FOTO_ZAEHLER||'')+' …');
   try {
     const uploadFile = await tryCompressImage(file);
     // <Position>_<JJMMTT>_<ts>.jpg (ab 12.10.2026, vorher <Position>_<ts>.jpg): Position
@@ -4515,8 +4571,23 @@ async function doFotoUpload(file){
     alert('Foto konnte nicht gespeichert werden.');
   }
 }
+// Mehrere Fotos nacheinander ablegen (Galerie-Mehrfachauswahl, v190) – jede Datei
+// einzeln über doFotoUpload (Komprimierung, Outbox), mit Zähler im Ladehinweis.
+async function fotosNacheinander(files){
+  const bilder=(files||[]).filter(f=>f && (!f.type || f.type.startsWith('image/') || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name||'')));
+  if(!bilder.length) return;
+  const pos=FPOS;
+  for(let k=0;k<bilder.length;k++){
+    FPOS=pos;   // doFotoUpload liest FPOS – festhalten, falls zwischendurch etwas anderes geöffnet wird
+    if(bilder.length>1) FOTO_ZAEHLER=' ('+(k+1)+' von '+bilder.length+')';
+    await doFotoUpload(bilder[k]);
+  }
+  FOTO_ZAEHLER='';
+  if(bilder.length>1) showToast(bilder.length+' Fotos gespeichert');
+}
+let FOTO_ZAEHLER='';
 // Fallback: das statische Eingabefeld nutzt dieselbe Logik.
-document.getElementById('fi').addEventListener('change',function(e){ doFotoUpload(e.target.files[0]); });
+document.getElementById('fi').addEventListener('change',function(e){ fotosNacheinander([...(e.target.files||[])]); e.target.value=''; });
 
 // ── Fotos per Drag & Drop auf die Position (Desktop) ──────────────────────────
 // Am Rechner liegen die Bilder meist schon im Finder/Explorer oder als Screenshot vor;
@@ -4586,12 +4657,13 @@ function fotoTimestamp(src){
 
 function updFG(pos){
   const id=sp(pos);const s=gs(pos);
+  const tsLeer=tsFehlt(pos);   // Typenschild fehlt noch -> Fotos lassen sich übernehmen (v190)
   const g=document.getElementById('FG'+id);
   const b=document.getElementById('FB'+id);
   if(g){
     g.innerHTML=s.fotos.map((src,i)=>{
       const ts = fotoTimestamp(src);
-      return `<div class="fth-wrap"><div class="fth" onclick="olb('${pos}',${i})"><img class="fth-img" data-src="${src}" data-pos="${pos}" data-idx="${i}" id="IMG_${id}_${i}" alt="Foto"><button class="fdel" onclick="event.stopPropagation();df('${pos}',${i})">&#10005;</button></div>${ts?`<div class="fth-date">${ts}</div>`:''}</div>`;
+      return `<div class="fth-wrap"><div class="fth" draggable="${tsLeer?'true':'false'}" data-fpos="${pos}" data-fi="${i}" onclick="olb('${pos}',${i})"><img class="fth-img" draggable="false" data-src="${src}" data-pos="${pos}" data-idx="${i}" id="IMG_${id}_${i}" alt="Foto"><button class="fdel" onclick="event.stopPropagation();df('${pos}',${i})">&#10005;</button>${tsLeer?`<button class="fts" title="Als Typenschild übernehmen" onclick="event.stopPropagation();fotoAlsTypenschild('${pos}',${i})">&#127991;</button>`:''}</div>${ts?`<div class="fth-date">${ts}</div>`:''}</div>`;
     }).join('');
     // Lazy-Loading: nur Bilder im Sichtfeld werden geladen
     s.fotos.forEach((src,i)=>{
