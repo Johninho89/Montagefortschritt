@@ -2353,8 +2353,10 @@ function startData(){
 // APP_VERSION bei jedem Release zusammen mit sw.js hochzählen und oben einen
 // CHANGELOG-Eintrag ergänzen. Es werden nur Punkte gezeigt, die neuer sind als
 // die zuletzt vom Nutzer gesehene Version.
-const APP_VERSION = 188;
+const APP_VERSION = 189;
 const CHANGELOG = [
+  { v:189, titel:'Abnahmeprotokoll: Korrektur', punkte:[
+    'Konnte das PDF nicht abgelegt werden, sagt das Fenster das jetzt richtig. Blockt der Browser „📄 PDF öffnen", wird das PDF heruntergeladen, statt die App zu verlassen.' ]},
   { v:188, titel:'Abnahmeprotokoll: Abschließen am PC', punkte:[
     '„✓ Abschließen & PDF" schien am PC nichts zu tun: vorher ging ein leerer Tab auf, und die Rückfrage „abschließen?" wartete unsichtbar im alten Tab. Jetzt kommt zuerst die Rückfrage, dann wird abgelegt, und das PDF öffnet sich über den Knopf „📄 PDF öffnen".' ]},
   { v:187, titel:'Handy-Ansicht: Korrekturen', punkte:[
@@ -12617,7 +12619,7 @@ async function abnEdAbschliessen(){
     const url=URL.createObjectURL(blob);
     if(!hoch){
       // Nicht sperren: ohne abgelegtes PDF bliebe nur ein Eintrag ohne Datei.
-      hideLoader(); abnPdfZeigen(url, 'PDF nicht abgelegt', fname.split('/').pop());
+      hideLoader(); abnPdfZeigen(url, 'PDF nicht abgelegt', fname.split('/').pop(), true);
       alert('Das PDF konnte auf dem Gerät nicht abgelegt werden (Speicher voll?).\n\nDas Protokoll bleibt offen – bitte Platz schaffen oder ins Netz gehen und erneut „Abschließen" tippen. Das angezeigte PDF kann zusätzlich gespeichert werden.');
       return;
     }
@@ -12631,13 +12633,13 @@ async function abnEdAbschliessen(){
 }
 // PDF nach dem Abschließen anbieten: der Tipp auf „PDF öffnen" ist eine eigene
 // Nutzeraktion – kein Popup-Blocker, kein leerer Tab vor der Rückfrage (v188).
-function abnPdfZeigen(url, titel, dateiname){
+function abnPdfZeigen(url, titel, dateiname, nichtAbgelegt){
   const alt=document.getElementById('abnPdfOv'); if(alt) alt.remove();
   const ov=document.createElement('div'); ov.id='abnPdfOv';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2200;display:flex;align-items:center;justify-content:center;padding:16px;';
   ov.innerHTML='<div style="background:#2b2b2b;color:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%;font-family:inherit;box-shadow:0 10px 40px rgba(0,0,0,.4)">'+
     '<div style="font-size:16px;font-weight:700;margin-bottom:6px">✓ '+escapeHtml(titel)+'</div>'+
-    '<div style="font-size:13px;color:#bbb;margin-bottom:14px;word-break:break-all">'+escapeHtml(dateiname||'')+'<br>Liegt in SharePoint unter „_Abnahme" und im Reiter Dokumente.</div>'+
+    '<div style="font-size:13px;color:#bbb;margin-bottom:14px;word-break:break-all">'+escapeHtml(dateiname||'')+'<br>'+(nichtAbgelegt?'Nur auf diesem Gerät – bitte zusätzlich speichern.':'Liegt in SharePoint unter „_Abnahme" und im Reiter Dokumente.')+'</div>'+
     '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">'+
       '<button type="button" id="abnPdfZu" style="min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #666;background:transparent;color:#ddd;font-family:inherit;font-size:14px;cursor:pointer">Schließen</button>'+
       '<button type="button" id="abnPdfAuf" style="min-height:44px;padding:0 18px;border-radius:10px;border:none;background:#b8860b;color:#fff;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer">📄 PDF öffnen</button>'+
@@ -12646,7 +12648,11 @@ function abnPdfZeigen(url, titel, dateiname){
   const zu=()=>ov.remove();
   ov.querySelector('#abnPdfZu').onclick=zu;
   ov.addEventListener('click',e=>{ if(e.target===ov) zu(); });
-  ov.querySelector('#abnPdfAuf').onclick=()=>{ const w=window.open(url,'_blank'); if(!w) location.href=url; zu(); };
+  // Blockt der Browser das Fenster, herunterladen statt die App zu verlassen
+  // (in der Homescreen-App gäbe es vom PDF keinen Weg zurück)
+  ov.querySelector('#abnPdfAuf').onclick=()=>{ const w=window.open(url,'_blank');
+    if(!w){ const a=document.createElement('a'); a.href=url; a.download=dateiname||'Protokoll.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+    zu(); };
 }
 
 async function abnBuildPdf(A, F){
