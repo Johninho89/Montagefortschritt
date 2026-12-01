@@ -2353,8 +2353,10 @@ function startData(){
 // APP_VERSION bei jedem Release zusammen mit sw.js hochzählen und oben einen
 // CHANGELOG-Eintrag ergänzen. Es werden nur Punkte gezeigt, die neuer sind als
 // die zuletzt vom Nutzer gesehene Version.
-const APP_VERSION = 187;
+const APP_VERSION = 188;
 const CHANGELOG = [
+  { v:188, titel:'Abnahmeprotokoll: Abschließen am PC', punkte:[
+    '„✓ Abschließen & PDF" schien am PC nichts zu tun: vorher ging ein leerer Tab auf, und die Rückfrage „abschließen?" wartete unsichtbar im alten Tab. Jetzt kommt zuerst die Rückfrage, dann wird abgelegt, und das PDF öffnet sich über den Knopf „📄 PDF öffnen".' ]},
   { v:187, titel:'Handy-Ansicht: Korrekturen', punkte:[
     'Protokolltitel: keine Zahlenreihe aus der Positionsnummer mehr („… 3 0 0 00 10"); beim IBN-Protokoll stehen Hersteller und Gerät.',
     'Größere Schrift bei Protokollzeilen und „＋ Restarbeit" greift jetzt auch auf schmalen Handys; Hinweise unten verdecken die Leiste nicht mehr; bei Filter + Dokumente ist nur noch ein Knopf markiert; „entfällt" wird auch bei Sanitär/Elektro durchgestrichen.' ]},
@@ -12600,10 +12602,11 @@ async function abnEdAbschliessen(){
   else { if(!E.sigAg) fehlt.push('Unterschrift Auftraggeber (oder „Unterschrift verweigert" ankreuzen)'); if(!(E.sigAgName||'').trim()) fehlt.push('Name Auftraggeber'); }
   if(fehlt.length){ alert('Bitte noch ergänzen:\n\n• '+fehlt.join('\n• ')); return; }
   const weg=abnFehlendePos(E);
-  // 6) Fenster VOR der Rückfrage öffnen – nach einem langen confirm() blockt der Browser sonst
-  const win=window.open('','_blank');
-  if(!confirm(abnArtLbl(E.art,E.va)+' Nr. '+E.nr+' abschließen?\n\nGewählt: '+(T.art1[E.art1][0])+(weg.length?('\n\n⚠ Nicht mehr in der Stückliste, fehlen im Protokoll: '+weg.join(', ')):'')+'\n\nDanach ist das Protokoll nicht mehr änderbar.')){ if(win) try{ win.close(); }catch(_){} return; }
-  if(win){ try{ win.document.write('<title>Protokoll</title><body style="font-family:Arial,sans-serif;padding:24px;color:#666">PDF wird erstellt …</body>'); }catch(e){} }
+  // Bis v187 ging hier VOR der Rückfrage ein leerer Tab auf (Popup-Blocker). Am PC
+  // sprang der Browser in diesen leeren Tab, die Rückfrage wartete unsichtbar im
+  // alten – „Abschließen tut nichts" (gemeldet 01.12.2026, Berlin Apple). Jetzt:
+  // erst fragen, dann ablegen; das PDF öffnet ein eigener Knopf (abnPdfZeigen).
+  if(!confirm(abnArtLbl(E.art,E.va)+' Nr. '+E.nr+' abschließen?\n\nGewählt: '+(T.art1[E.art1][0])+(weg.length?('\n\n⚠ Nicht mehr in der Stückliste, fehlen im Protokoll: '+weg.join(', ')):'')+'\n\nDanach ist das Protokoll nicht mehr änderbar.')) return;
   try{
     showLoader('Protokoll wird erstellt …');
     const A={art:E.art, sel:new Set(E.sel), gegenstand:E.gegenstand, ort:E.ort, datum:E.datum, io:false, offen:{}, fotoDoku:E.fotoDoku};
@@ -12614,17 +12617,36 @@ async function abnEdAbschliessen(){
     const url=URL.createObjectURL(blob);
     if(!hoch){
       // Nicht sperren: ohne abgelegtes PDF bliebe nur ein Eintrag ohne Datei.
-      hideLoader(); if(win) win.location=url; else window.open(url,'_blank');
+      hideLoader(); abnPdfZeigen(url, 'PDF nicht abgelegt', fname.split('/').pop());
       alert('Das PDF konnte auf dem Gerät nicht abgelegt werden (Speicher voll?).\n\nDas Protokoll bleibt offen – bitte Platz schaffen oder ins Netz gehen und erneut „Abschließen" tippen. Das angezeigte PDF kann zusätzlich gespeichert werden.');
       return;
     }
     E.pdf=fname; E.pdfAm=new Date().toISOString(); E.abgeschlossen=true;
     await abnEdSpeichern(false);
     hideLoader();
-    if(win) win.location=url; else window.open(url,'_blank');
     abnEdClose();
+    abnPdfZeigen(url, abnArtLbl(E.art,E.va)+' Nr. '+E.nr+' abgeschlossen', fname.split('/').pop());
     showToast(hoch?(abnArtLbl(E.art,E.va)+' Nr. '+E.nr+' abgeschlossen & in _Abnahme abgelegt'):'Abgeschlossen – Ablage fehlgeschlagen (offline?)', hoch?undefined:{bg:'#8b6d22'});
-  }catch(e){ hideLoader(); if(win) try{ win.close(); }catch(_){} console.error(e); alert('Protokoll fehlgeschlagen: '+((e&&e.message)||e)); }
+  }catch(e){ hideLoader(); console.error(e); alert('Protokoll fehlgeschlagen: '+((e&&e.message)||e)); }
+}
+// PDF nach dem Abschließen anbieten: der Tipp auf „PDF öffnen" ist eine eigene
+// Nutzeraktion – kein Popup-Blocker, kein leerer Tab vor der Rückfrage (v188).
+function abnPdfZeigen(url, titel, dateiname){
+  const alt=document.getElementById('abnPdfOv'); if(alt) alt.remove();
+  const ov=document.createElement('div'); ov.id='abnPdfOv';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2200;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML='<div style="background:#2b2b2b;color:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%;font-family:inherit;box-shadow:0 10px 40px rgba(0,0,0,.4)">'+
+    '<div style="font-size:16px;font-weight:700;margin-bottom:6px">✓ '+escapeHtml(titel)+'</div>'+
+    '<div style="font-size:13px;color:#bbb;margin-bottom:14px;word-break:break-all">'+escapeHtml(dateiname||'')+'<br>Liegt in SharePoint unter „_Abnahme" und im Reiter Dokumente.</div>'+
+    '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">'+
+      '<button type="button" id="abnPdfZu" style="min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #666;background:transparent;color:#ddd;font-family:inherit;font-size:14px;cursor:pointer">Schließen</button>'+
+      '<button type="button" id="abnPdfAuf" style="min-height:44px;padding:0 18px;border-radius:10px;border:none;background:#b8860b;color:#fff;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer">📄 PDF öffnen</button>'+
+    '</div></div>';
+  document.body.appendChild(ov);
+  const zu=()=>ov.remove();
+  ov.querySelector('#abnPdfZu').onclick=zu;
+  ov.addEventListener('click',e=>{ if(e.target===ov) zu(); });
+  ov.querySelector('#abnPdfAuf').onclick=()=>{ const w=window.open(url,'_blank'); if(!w) location.href=url; zu(); };
 }
 
 async function abnBuildPdf(A, F){
